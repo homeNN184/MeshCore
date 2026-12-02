@@ -1,0 +1,33 @@
+name: Build T096 companion (quick message)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/button-quick-msg]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        environment:
+          - Heltec_t096_companion_radio_ble
+          - Heltec_t096_companion_radio_usb
+    steps:
+      - uses: actions/checkout@v6
+      - name: Setup Build Environment
+        uses: ./.github/actions/setup-build-environment
+      - name: Build ${{ matrix.environment }}
+        run: pio run -e ${{ matrix.environment }}
+      - name: Upload firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.environment }}
+          path: |
+            .pio/build/${{ matrix.environment }}/firmware.uf2
+            .pio/build/${{ matrix.environment }}/firmware.zip
+            .pio/build/${{ matrix.environment }}/firmware.hex
+          if-no-files-found: warn

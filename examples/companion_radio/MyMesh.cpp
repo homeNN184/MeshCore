@@ -2207,6 +2207,73 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char*
     return true;
   }
 
+  // ---- quick message (button -> predefined DM to one contact) ----
+  if (memcmp(command, "set qmsg.to ", 12) == 0) {
+    const char* arg = &command[12];
+    while (*arg == ' ') arg++;
+    ContactInfo* c = NULL;
+    uint8_t prefix[sizeof(_prefs.quick_msg_to)];
+    char hex[sizeof(prefix)*2 + 1];
+    bool is_hex = strlen(arg) >= sizeof(hex) - 1;
+    for (int k = 0; is_hex && k < (int)sizeof(hex) - 1; k++) {
+      if (!isxdigit((unsigned char)arg[k])) is_hex = false;
+    }
+    if (is_hex) {   // public key (or at least first 6 bytes of it) in hex
+      memcpy(hex, arg, sizeof(hex) - 1);
+      hex[sizeof(hex) - 1] = 0;
+      if (mesh::Utils::fromHex(prefix, sizeof(prefix), hex)) c = lookupContactByPubKey(prefix, sizeof(prefix));
+    }
+    if (c == NULL && *arg) c = searchContactsByPrefix(arg);   // otherwise, by contact name (prefix)
+    if (c) {
+      memcpy(_prefs.quick_msg_to, c->id.pub_key, sizeof(_prefs.quick_msg_to));
+      savePrefs();
+      mesh::Utils::toHex(hex, _prefs.quick_msg_to, sizeof(_prefs.quick_msg_to));
+      sprintf(reply, "> qmsg.to is now %s (%s)", c->name, hex);
+    } else {
+      strcpy(reply, "Error, contact not found");
+    }
+    return true;
+  }
+  if (strcmp(command, "get qmsg.to") == 0) {
+    ContactInfo* c = lookupContactByPubKey(_prefs.quick_msg_to, sizeof(_prefs.quick_msg_to));
+    char hex[sizeof(_prefs.quick_msg_to)*2 + 1];
+    mesh::Utils::toHex(hex, _prefs.quick_msg_to, sizeof(_prefs.quick_msg_to));
+    bool unset = true;
+    for (int k = 0; k < (int)sizeof(_prefs.quick_msg_to); k++) if (_prefs.quick_msg_to[k]) unset = false;
+    if (unset) {
+      strcpy(reply, "> (not set)");
+    } else {
+      sprintf(reply, "> %s (%s)", hex, c ? c->name : "contact not found");
+    }
+    return true;
+  }
+  if (memcmp(command, "set qmsg.text ", 14) == 0) {
+    StrHelper::strncpy(_prefs.quick_msg_text, &command[14], sizeof(_prefs.quick_msg_text));
+    savePrefs();
+    sprintf(reply, "> qmsg.text is now: %s", _prefs.quick_msg_text);
+    return true;
+  }
+  if (strcmp(command, "get qmsg.text") == 0) {
+    sprintf(reply, "> %s", _prefs.quick_msg_text[0] ? _prefs.quick_msg_text : "(not set)");
+    return true;
+  }
+  if (strcmp(command, "set qmsg.clear") == 0) {
+    memset(_prefs.quick_msg_to, 0, sizeof(_prefs.quick_msg_to));
+    _prefs.quick_msg_text[0] = 0;
+    savePrefs();
+    strcpy(reply, "> quick message disabled");
+    return true;
+  }
+  if (strcmp(command, "qmsg send") == 0) {
+    int result = sendQuickMessage();
+    if (result == MSG_SEND_FAILED) {
+      strcpy(reply, _prefs.isQuickMsgEnabled() ? "Error, send failed (contact missing?)" : "Error, qmsg not configured");
+    } else {
+      strcpy(reply, result == MSG_SEND_SENT_FLOOD ? "> sent (flood)" : "> sent (direct)");
+    }
+    return true;
+  }
+
   return false;  // not handled
 }
 
@@ -2446,6 +2513,27 @@ bool MyMesh::advert() {
   } else {
     return false;
   }
+}
+
+ContactInfo* MyMesh::getQuickMsgContact() {
+  if (!_prefs.isQuickMsgEnabled()) return NULL;
+  return lookupContactByPubKey(_prefs.quick_msg_to, sizeof(_prefs.quick_msg_to));
+}
+
+int MyMesh::sendQuickMessage() {
+  ContactInfo* recipient = getQuickMsgContact();
+  if (recipient == NULL) return MSG_SEND_FAILED;
+
+  uint32_t expected_ack = 0, est_timeout;
+  uint32_t msg_timestamp = getRTCClock()->getCurrentTimeUnique();
+  int result = sendMessage(*recipient, msg_timestamp, 0, _prefs.quick_msg_text, expected_ack, est_timeout);
+  if (result != MSG_SEND_FAILED && expected_ack) {
+    expected_ack_table[next_ack_idx].msg_sent = _ms->getMillis(); // add to circular table
+    expected_ack_table[next_ack_idx].ack = expected_ack;
+    expected_ack_table[next_ack_idx].contact = recipient;
+    next_ack_idx = (next_ack_idx + 1) % EXPECTED_ACK_TABLE_SIZE;
+  }
+  return result;
 }
 
 // To check if there is pending work
