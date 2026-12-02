@@ -124,6 +124,11 @@ public:
   bool advert();
   void enterCLIRescue();
 
+  // 'quick message': predefined direct message to one contact, triggered from the UI button
+  bool isQuickMsgEnabled() const { return _prefs.isQuickMsgEnabled(); }
+  ContactInfo* getQuickMsgContact();
+  int  sendQuickMessage();   // returns one of MSG_SEND_* (MSG_SEND_FAILED if not configured / contact not found)
+
   int  getRecentlyHeard(AdvertPath dest[], int max_num);
 
 protected:

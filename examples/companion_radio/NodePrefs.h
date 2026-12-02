@@ -48,6 +48,8 @@ public:
   char default_scope_name[31];
   uint8_t default_scope_key[16];
   int8_t tz_offset = 0;
+  uint8_t quick_msg_to[6];       // pub-key prefix of 'quick message' recipient (all zero = disabled)
+  char quick_msg_text[100];      // text sent to quick_msg_to when triggered from the UI button
 #ifdef ENABLE_WIFI_INTERFACE
   #ifndef WIFI_SSID
     #define WIFI_SSID ""
@@ -166,6 +168,8 @@ private:
       def("tel_loc", _parent->telemetry_mode_loc);
       def("tel_env", _parent->telemetry_mode_env);
       def("tz_offset", _parent->tz_offset);
+      def("qm_to", (void *) _parent->quick_msg_to, sizeof(_parent->quick_msg_to));
+      def("qm_txt", _parent->quick_msg_text, sizeof(_parent->quick_msg_text));
     }
   public:
     CompanionPrefs(NodePrefs* parent) : _parent(parent) { }
@@ -214,6 +218,12 @@ public:
     node_name[0] = 0;
     default_scope_name[0] = 0;
     memset(default_scope_key, 0, sizeof(default_scope_key));
+    memset(quick_msg_to, 0, sizeof(quick_msg_to));
+    quick_msg_text[0] = 0;
+  }
+  bool isQuickMsgEnabled() const {
+    for (int i = 0; i < (int)sizeof(quick_msg_to); i++) { if (quick_msg_to[i]) return quick_msg_text[0] != 0; }
+    return false;
   }
   // new accessor methods
   bool isRepeatEn() const { return repeat.disable_fwd == 0; }

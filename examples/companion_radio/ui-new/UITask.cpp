@@ -93,6 +93,7 @@ class HomeScreen : public UIScreen {
     RADIO,
     BLUETOOTH,
     ADVERT,
+    QUICK_MSG,   // only shown when a quick message is configured (CLI: set qmsg.to / set qmsg.text)
 #if ENV_INCLUDE_GPS == 1
     GPS,
 #endif
@@ -385,6 +386,21 @@ public:
       display.drawXbm((display.width() - 32) / 2, 18, advert_icon, 32, 32);
       display.setColor(UIColor::secondary_txt);
       display.drawTextCentered(display.width() / 2, 64 - 11, "advert: " PRESS_LABEL);
+    } else if (_page == HomePage::QUICK_MSG) {
+      ContactInfo* qc = the_mesh.getQuickMsgContact();
+      char qbuf[40];
+      display.setColor(UIColor::secondary_txt);
+      display.setTextSize(1);
+      display.drawTextCentered(display.width() / 2, 18, "Quick message to:");
+      display.setColor(UIColor::corp_blue);
+      if (qc) {
+        display.translateUTF8ToBlocks(qbuf, qc->name, sizeof(qbuf));
+      } else {
+        strcpy(qbuf, "(contact not found)");
+      }
+      display.drawTextEllipsized(0, 30, display.width(), qbuf);
+      display.setColor(UIColor::secondary_txt);
+      display.drawTextCentered(display.width() / 2, 64 - 11, "send: " PRESS_LABEL);
 #if ENV_INCLUDE_GPS == 1
     } else if (_page == HomePage::GPS) {
       LocationProvider* nmea = sensors.getLocationProvider();
@@ -561,10 +577,16 @@ public:
   bool handleInput(char c) override {
     if (c == KEY_LEFT || c == KEY_PREV) {
       _page = (_page + HomePage::Count - 1) % HomePage::Count;
+      if (_page == HomePage::QUICK_MSG && !the_mesh.isQuickMsgEnabled()) {  // skip page when not configured
+        _page = (_page + HomePage::Count - 1) % HomePage::Count;
+      }
       return true;
     }
     if (c == KEY_NEXT || c == KEY_RIGHT) {
       _page = (_page + 1) % HomePage::Count;
+      if (_page == HomePage::QUICK_MSG && !the_mesh.isQuickMsgEnabled()) {  // skip page when not configured
+        _page = (_page + 1) % HomePage::Count;
+      }
       if (_page == HomePage::RECENT) {
         _task->showAlert("Recent adverts", 800);
       }
@@ -589,6 +611,16 @@ public:
         _task->showAlert("Advert sent!", 1000);
       } else {
         _task->showAlert("Advert failed..", 1000);
+      }
+      return true;
+    }
+    if (c == KEY_ENTER && _page == HomePage::QUICK_MSG) {
+      int result = the_mesh.sendQuickMessage();
+      if (result == MSG_SEND_FAILED) {
+        _task->showAlert("Msg send failed", 1200);
+      } else {
+        _task->notify(UIEventType::ack);
+        _task->showAlert(result == MSG_SEND_SENT_FLOOD ? "Msg sent (flood)" : "Msg sent!", 1200);
       }
       return true;
     }
